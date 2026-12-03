@@ -200,7 +200,7 @@ function qClose(R){
   else{const g=rank.slice();[1,0].forEach(i=>{if(Q.s[i].out)g.push(Q.s[i].out)});Q.res={pole:rank[0],grid:g};Q.cur=3}
 }
 function qReopen(R,si){const Q=R.q;Q.s=Q.s.slice(0,si+1);delete Q.s[si].out;Q.cur=si;Q.res=null}
-const poleOf=R=>R.q?.res?.pole||null;
+const poleOf=R=>R.pole??R.q?.res?.pole??null;
 function pushTurn(R,id,x,t){
   R.turns.push({r:R.round,id,pos:R.order.indexOf(id)+1,t,die:x.die,rer:x.rer,ph:x.ph,mot:x.mot,fre:x.fre,cas:x.cas,meta:!!(x.meta||x.box),box:!!x.box,nt:x.box?x.nt:null,used:!!(x.box&&x.used),wx:R.weather});
   R.cur++;
@@ -218,7 +218,7 @@ function stats(R,id){
 function racePts(R){
   const out={};if(R.status!=='fin'||!R.result)return out;
   const ch=R.champId&&store.champs[R.champId],tab=isFinal(R)?PTSF:PTS;let p=0;
-  R.result.forEach(x=>{if(x.nf)out[x.id]={pl:'NF',pts:0};else{out[x.id]={pl:p+1,pts:ch?(tab[p]||0):null};p++}});
+  R.result.forEach(x=>{if(x.nf)out[x.id]={pl:'NF',pts:0};else{out[x.id]={pl:p+1,pts:tab[p]||0};p++}});
   return out;
 }
 /* ---------- championship ---------- */
@@ -475,6 +475,7 @@ function infoSheet(){
   const R=R0();
   let h=head('Datos de la carrera',esc(R.name));
   h+=`<div class="fld"><label for="iname">Circuito</label><input type="text" id="iname" value="${esc(R.name)}"></div><div class="fld"><label for="ilaps">Vueltas</label><input type="number" id="ilaps" min="1" max="30" value="${R.laps}"></div>`;
+  h+=`<div class="fld"><label for="ipole">Pole position (+1 punto)</label><select id="ipole"><option value="">Nadie</option>${R.grid.map(g=>`<option value="${g.id}" ${poleOf(R)===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select><p class="hint">${R.q?.res?'Sale de la clasificación; cámbialo solo si hace falta.':'Esta carrera no tiene clasificación registrada: elige aquí quién hizo la pole.'}</p></div>`;
   if(R.champId&&store.champs[R.champId])h+=`<label class="tg"><input type="checkbox" id="ifinal" ${isFinal(R)?'checked':''}> Última carrera del campeonato (puntúa 15-12-9-7-5-3)</label>`;
   h+=`<button class="big save" data-a="infogo">Guardar</button><div class="btns"><button class="big sec" data-a="dr" data-id="${R.id}">Borrar esta carrera</button></div>`;
   open(h);
@@ -544,7 +545,7 @@ document.addEventListener('click',e=>{
   if(a==='qskip'||a==='qstart'){sg=null;return startSheet()}
   if(b.dataset.sg!=null){const i=+b.dataset.sg,j=i+ +b.dataset.d;[sg[i],sg[j]]=[sg[j],sg[i]];return startSheet()}
   if(b.dataset.stt){stt[b.dataset.sid]=b.dataset.stt;return startSheet()}
-  if(a==='golive'){snap(R);R.grid.forEach(g=>g.tyre=stt[g.id]||'H');R.order=sg.slice();R.ro=sg.slice();R.round=1;R.cur=0;R.turns=[];R.ts=Date.now();R.paused=null;R.status='live';sg=null;$('sh').classList.remove('open');touch(R);render();scrollTo(0,0);return toast('¡Luces fuera!')}
+  if(a==='golive'){snap(R);R.grid.forEach(g=>g.tyre=stt[g.id]||'H');R.order=sg.slice();R.ro=sg.slice();R.round=1;R.cur=0;R.turns=[];R.ts=Date.now();R.paused=null;R.status='live';if(!R.q?.res)R.pole=sg[0];sg=null;$('sh').classList.remove('open');touch(R);render();scrollTo(0,0);return toast('¡Luces fuera!')}
   if(a==='wx'){const k=Object.keys(WX);snap(R);R.weather=k[(k.indexOf(R.weather)+1)%3];touch(R);render();return toast('Clima: '+WX[R.weather])}
   if(a==='undo'){if(!hist.length)return toast('Nada que deshacer');Object.assign(R,JSON.parse(hist.pop()));touch(R);render();return toast('Deshecho')}
   if(a==='fin')return finishSheet();
@@ -553,7 +554,7 @@ document.addEventListener('click',e=>{
     R.order=R.result.map(x=>x.id);R.status='fin';R.paused=elapsed(R);R.finished=Date.now();$('sh').classList.remove('open');touch(R);render();scrollTo(0,0);return toast('Carrera terminada')}
   if(a==='reopen'){snap(R);R.status='live';R.result=null;R.endLap=null;R.ts=Date.now();R.paused=0;touch(R);render();return toast('Carrera reabierta (reloj en pausa)')}
   if(a==='info')return infoSheet();
-  if(a==='infogo'){R.name=$('iname').value.trim()||R.name;R.laps=Math.max(1,Math.min(30,+$('ilaps').value||R.laps));if($('ifinal')){R.final=$('ifinal').checked;const ch=store.champs[R.champId];if(ch)ch.n=null,touch(ch)}$('sh').classList.remove('open');touch(R);return render()}
+  if(a==='infogo'){R.name=$('iname').value.trim()||R.name;R.laps=Math.max(1,Math.min(30,+$('ilaps').value||R.laps));{const pv=$('ipole').value||'';R.pole=pv===(R.q?.res?.pole||'')?null:pv;}if($('ifinal')){R.final=$('ifinal').checked;const ch=store.champs[R.champId];if(ch)ch.n=null,touch(ch)}$('sh').classList.remove('open');touch(R);return render()}
   if(a==='copy'){navigator.clipboard?.writeText(JSON.stringify(R)).then(()=>toast('Datos copiados'),()=>toast('No se pudo copiar'));return}
 });
 $('sh').addEventListener('click',e=>{if(e.target===$('sh'))close()});
