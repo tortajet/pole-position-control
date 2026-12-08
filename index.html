@@ -607,8 +607,10 @@ document.addEventListener('click',e=>{
   if(a==='info')return infoSheet();
   if(a==='infogo'){R.name=$('iname').value.trim()||R.name;R.laps=Math.max(1,Math.min(30,+$('ilaps').value||R.laps));{const pv=$('ipole').value||'';R.pole=pv===(R.q?.res?.pole||'')?null:pv;}if($('ifinal')){R.final=$('ifinal').checked;const ch=store.champs[R.champId];if(ch)ch.n=null,touch(ch)}$('sh').classList.remove('open');touch(R);return render()}
   if(a==='exp'){const txt=JSON.stringify(exportRace(R),null,2),fn=(R.name||'carrera').normalize('NFD').replace(/[^\w-]+/g,'_')+'.json';
-    try{const u=URL.createObjectURL(new Blob([txt],{type:'application/json'})),l=document.createElement('a');l.href=u;l.download=fn;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}catch(err){}
-    navigator.clipboard?.writeText(txt).then(()=>toast('JSON descargado y copiado al portapapeles'),()=>toast('JSON descargado'));return}
+    navigator.clipboard?.writeText(txt).catch(()=>{});
+    (async()=>{const dl=window.claude?.use?await window.claude.use('downloads'):null;
+      if(dl){try{await dl.save({filename:fn,data:txt});toast('JSON guardado')}catch(err){toast('Descarga cancelada; el JSON está copiado al portapapeles')}return}
+      try{const u=URL.createObjectURL(new Blob([txt],{type:'application/json'})),l=document.createElement('a');l.href=u;l.download=fn;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);toast('JSON descargado')}catch(err){toast('JSON copiado al portapapeles')}})();return}
 });
 $('sh').addEventListener('click',e=>{if(e.target===$('sh'))close()});
 $('app').addEventListener('change',e=>{const R=R0(),el=e.target;if(!R||!R.q||R.status!=='quali')return;const S=R.q.s[R.q.cur];
