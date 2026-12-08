@@ -174,8 +174,9 @@ const queue=new Set();
 /* ---------- race model: drivers are always rebuilt from the grid + turns, so any turn can be edited ---------- */
 function derive(R,upto=R.turns.length){
   const D={};R.grid.forEach(g=>D[g.id]={id:g.id,name:g.name,tyre:g.tyre,wear:TY[g.tyre].l,mot:g.mot0??12,maxMot:g.mot0??12,fre:12,ph:15,laps:0,pits:0,saved:{}});
-  const V=[];
-  for(let i=0;i<upto;i++){
+  const V=[],adj=i=>(R.adj||[]).forEach(a=>{const d=D[a.id];if(a.at===i&&d){d.mot=a.mot;d.fre=a.fre;d.ph=a.ph}});
+  for(let i=0;i<=upto;i++){
+    adj(i);if(i===upto)break;
     const t=R.turns[i],d=D[t.id];if(!d){V.push(null);continue}
     V.push({ty:d.tyre,wear:d.wear,lap:Math.min(R.laps,d.laps+1)});
     d.ph=Math.max(0,d.ph-t.rer-t.ph);d.mot=Math.max(0,d.mot-COST[t.mot]);d.fre=Math.max(0,d.fre-COST[t.fre]);
@@ -207,6 +208,12 @@ function pushTurn(R,id,x,t){
   if(R.cur>=R.ro.length){R.round++;R.cur=0;R.ro=R.order.slice();return true}
   return false;
 }
+function setAdj(R,at,id,v){R.adj=(R.adj||[]).filter(a=>!(a.at===at&&a.id===id));if(v)R.adj.push({at,id,mot:v.mot,fre:v.fre,ph:v.ph})}
+const getAdj=(R,at,id)=>(R.adj||[]).find(a=>a.at===at&&a.id===id);
+function afterTurn(d,x){let mot=Math.max(0,d.mot-COST[x.mot]),fre=Math.max(0,d.fre-COST[x.fre]),ph=Math.max(0,d.ph-x.rer-x.ph);
+  if(x.box&&x.nt){mot=Math.min(d.maxMot,mot+1);fre=Math.min(12,fre+1);ph=Math.min(15,ph+4)}return {mot,fre,ph}}
+const adjStep=(k,v,lab,calc)=>`<div class="fld"><span class="fl">${lab}${calc!=null&&calc!==v?` <small>(calc. ${calc})</small>`:''}</span><div class="step"><button data-aj="${k}" data-v="-1" aria-label="Menos">−</button><output>${v}</output><button data-aj="${k}" data-v="1" aria-label="Más">+</button></div></div>`;
+let aj=null;
 const lapOf=(R,D)=>R.status==='fin'?R.endLap:Math.min(R.laps,Math.max(0,...Object.values(D).map(d=>d.laps))+1);
 const curId=R=>R.ro[R.cur];
 const elapsed=R=>R.paused!=null?R.paused:Date.now()-R.ts;
@@ -423,21 +430,25 @@ function turnForm(keep){
     h+=`<div class="fld"><span class="fl">Neumático que monta</span><div class="opts">${ops.map(o=>`<button class="o${f.nt===o.t&&f.used===o.used?' on':''}" data-nt="${o.t}" data-used="${o.used?1:0}">${tyreSvg(o.t,26)} <small>${o.used?'usado ':'nuevo '}${o.l}v</small></button>`).join('')}</div>
     <p class="hint">Al entrar: desgaste del neumático actual, +1 motor, +1 freno y +4 PH (sin pasar del máximo).</p></div>`;
   }
+  {const c=afterTurn(d,f),r={mot:f.am??c.mot,fre:f.af??c.fre,ph:f.ap??c.ph},man=f.am!=null||f.af!=null||f.ap!=null;
+  h+=`<details class="fld" ${man||f.ajOpen?'open':''}><summary class="fl">Valores reales tras el turno${man?' · <b>ajustados</b>':''}</summary><p class="hint">Cámbialos si un evento modifica motor, frenos o PH, o si en boxes cambia un punto de motor por uno de freno (o al revés).</p><div class="two">${adjStep('am',r.mot,'Motor',c.mot)}${adjStep('af',r.fre,'Frenos',c.fre)}</div>${adjStep('ap',r.ph,'PH',c.ph)}${man?'<button class="o" data-a="ajauto" style="min-height:34px;padding:2px 12px">Volver al cálculo</button>':''}</details>`;}
   h+=`<div class="sum">Gasta <b>${phTot}</b> PH (quedan ${d.ph-phTot}) · <b>${COST[f.mot]}</b> motor (quedan ${d.mot-COST[f.mot]}) · <b>${COST[f.fre]}</b> frenos (quedan ${d.fre-COST[f.fre]})</div>`;
   if(d.ph<phTot||d.mot<COST[f.mot]||d.fre<COST[f.fre])h+=`<div class="warn">No le quedan recursos suficientes.</div>`;
   if(edit)h+=`<p class="hint">Al guardar se recalculan neumáticos, desgaste y recursos de los turnos siguientes.</p>`;
   h+=`<button class="big save" id="fsave" ${f.box&&!f.nt?'disabled':''}>${edit?'Guardar cambios':'Guardar turno'}</button>`;
   open(h,f.id,keep);
 }
-function driverSheet(id){
+function driverSheet(id,keep){
   const R=R0(),{D,V}=derive(R),d=D[id],s=stats(R,id);
   let h=head(esc(d.name),`${colOf(id).n} · P${R.order.indexOf(id)+1} · ${TY[d.tyre].n} ${d.wear}v`);
   h+=`<div class="stats"><div>Turnos<b>${s.n}</b></div><div>Tiempo total<b>${fmt(s.tot)}</b></div><div>Media turno<b>${fmt(s.avg)}</b></div><div>Media dado<b>${s.die.toFixed(1)}</b></div><div>Casillas<b>${s.cas}</b></div><div>PH gastados<b>${s.ph}</b></div><div>Motor gastado<b>${s.mot}</b></div><div>Frenos gastados<b>${s.fre}</b></div><div>Paradas<b>${d.pits}</b></div></div>`;
   const sv=Object.entries(d.saved);
   if(sv.length)h+=`<p class="hint">Juegos usados guardados: ${sv.map(([t,l])=>TY[t].n+' '+l+'v').join(', ')}</p>`;
+  if(R.status==='live'){if(!aj||aj.id!==id)aj={id,mot:d.mot,fre:d.fre,ph:d.ph};const ch=aj.mot!==d.mot||aj.fre!==d.fre||aj.ph!==d.ph;
+    h+=`<div class="fld"><span class="fl">Valores reales ahora (eventos, cambios en boxes)</span><div class="two">${adjStep('mot',aj.mot,'Motor',d.mot)}${adjStep('fre',aj.fre,'Frenos',d.fre)}</div>${adjStep('ph',aj.ph,'PH',d.ph)}${ch?'<button class="big save" data-a="ajgo">Guardar valores</button>':''}</div>`;}
   h+=`<label class="fl" for="rn">Nombre</label><input type="text" id="rn" data-d="${id}" value="${esc(d.name)}">`;
   h+=`<div class="scroll" style="margin-top:14px"><table>${logTable(R,s.idx.slice().reverse(),V,false)}</table></div>`;
-  open(h,id);
+  open(h,id,keep);
 }
 function raceSetup(champId){
   const C=champId&&store.champs[champId];
@@ -505,21 +516,30 @@ document.addEventListener('click',e=>{
     if(b.dataset.k){const v=b.dataset.val;f[b.dataset.k]=b.dataset.k==='die'?(v==='x'?null:+v):+v;f.casEd=false;return turnForm(1)}
     if(b.dataset.st){const k=b.dataset.st;f[k]=Math.max(0,f[k]+ +b.dataset.v);f.casEd=k==='cas'||(k==='rer'&&f.casEd);return turnForm(1)}
     if(a==='casauto'){f.casEd=false;return turnForm(1)}
+    if(b.dataset.aj){f.ajOpen=true;const k=b.dataset.aj,R1=R0(),{D}=derive(R1,f.mode==='edit'?f.ti:R1.turns.length),c=afterTurn(D[f.id],f),m={am:'mot',af:'fre',ap:'ph'}[k];f[k]=Math.max(0,(f[k]??c[m])+ +b.dataset.v);if(f[k]===c[m])f[k]=null;return turnForm(1)}
+    if(a==='ajauto'){f.am=f.af=f.ap=null;f.ajOpen=true;return turnForm(1)}
     if(b.dataset.nt){f.nt=b.dataset.nt;f.used=b.dataset.used==='1';return turnForm(1)}
     if(b.id==='fsave'){
       snap(R);
       if(f.mode==='edit'){const tm=parseT($('ftime').value);const t=R.turns[f.ti];
+        {const {D}=derive(R,f.ti),c=afterTurn(D[f.id],f),man=f.am!=null||f.af!=null||f.ap!=null;setAdj(R,f.ti+1,f.id,man?{mot:f.am??c.mot,fre:f.af??c.fre,ph:f.ap??c.ph}:null)}
         Object.assign(t,{t:tm??t.t,die:f.die,rer:f.rer,ph:f.ph,mot:f.mot,fre:f.fre,cas:f.cas,meta:!!(f.meta||f.box),box:!!f.box,nt:f.box?f.nt:null,used:!!(f.box&&f.used)});
         f=null;$('sh').classList.remove('open');touch(R);render();return toast('Turno corregido')}
+      {const {D}=derive(R),c=afterTurn(D[f.id],f),man=f.am!=null||f.af!=null||f.ap!=null;if(man)setAdj(R,R.turns.length+1,f.id,{mot:f.am??c.mot,fre:f.af??c.fre,ph:f.ap??c.ph})}
       const nr=pushTurn(R,f.id,f,f.t);pend=null;f=null;$('sh').classList.remove('open');touch(R);render();
       const D=derive(R).D;
       if(nr&&Object.values(D).some(d=>d.laps>=R.laps))return toast('El líder ha completado las vueltas: termina la carrera cuando crucen todos');
       return toast(nr?`Ronda ${R.round}: revisa las posiciones antes de seguir`:`Turno de ${D[curId(R)].name}`);
     }
   }
-  if(R&&b.classList.contains('who'))return driverSheet(b.dataset.d);
+  if(R&&b.classList.contains('who')){aj=null;return driverSheet(b.dataset.d)}
+  if(R&&aj&&b.dataset.aj){const k=b.dataset.aj;aj[k]=Math.max(0,aj[k]+ +b.dataset.v);return driverSheet(aj.id,1)}
+  if(R&&aj&&a==='ajgo'){snap(R);const at=R.turns.length,{D}=derive(R),d=D[aj.id],prev=getAdj(R,at,aj.id);
+    setAdj(R,at,aj.id,{mot:aj.mot,fre:aj.fre,ph:aj.ph});
+    if(prev){const base=derive({...R,adj:R.adj.filter(x=>!(x.at===at&&x.id===aj.id))}).D[aj.id];if(base.mot===aj.mot&&base.fre===aj.fre&&base.ph===aj.ph)setAdj(R,at,aj.id,null)}
+    const id=aj.id;aj=null;touch(R);render();driverSheet(id,1);return toast('Valores actualizados')}
   if(R&&b.dataset.ti!=null){const i=+b.dataset.ti,t=R.turns[i];
-    f={mode:'edit',ti:i,id:t.id,r:t.r,t:t.t,die:t.die,rer:t.rer,ph:t.ph,mot:t.mot,fre:t.fre,cas:t.cas,casEd:true,meta:t.meta,box:t.box,nt:t.nt,used:!!t.used};return turnForm()}
+    f={mode:'edit',ti:i,id:t.id,r:t.r,t:t.t,die:t.die,rer:t.rer,ph:t.ph,mot:t.mot,fre:t.fre,cas:t.cas,casEd:true,meta:t.meta,box:t.box,nt:t.nt,used:!!t.used};{const x=getAdj(R,i+1,t.id);if(x){f.am=x.mot;f.af=x.fre;f.ap=x.ph}}return turnForm()}
   if(R&&(b.dataset.up||b.dataset.dn)){const ids=R.order,i=+(b.dataset.up??b.dataset.dn),j=b.dataset.up?i-1:i+1;snap(R);[ids[i],ids[j]]=[ids[j],ids[i]];touch(R);return render()}
   if(a==='nr')return raceSetup(b.dataset.c||null);
   if(a==='nc')return champSetup();
@@ -574,7 +594,7 @@ $('pane').addEventListener('change',e=>{
 });
 $('pane').addEventListener('input',e=>{const R=R0();if(R&&e.target.id==='rn'){const v=e.target.value.trim();const g=R.grid.find(g=>g.id===e.target.dataset.d);if(v&&g){g.name=v;touch(R);render()}}});
 $('end').onclick=()=>{const R=R0();if(!R)return;const t=elapsed(R);pend={ts0:R.ts,p0:R.paused};R.ts=Date.now();R.paused=null;
-  f={mode:'new',id:curId(R),r:R.round,t,die:null,rer:0,ph:0,mot:0,fre:0,cas:0,casEd:false,meta:false,box:false,nt:null,used:false};turnForm()};
+  f={mode:'new',id:curId(R),r:R.round,t,die:null,rer:0,ph:0,mot:0,fre:0,cas:0,casEd:false,meta:false,box:false,nt:null,used:false,am:null,af:null,ap:null};turnForm()};
 $('pause').onclick=()=>{const R=R0();if(!R)return;if(R.paused!=null){R.ts=Date.now()-R.paused;R.paused=null}else R.paused=elapsed(R);touch(R);render()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('sh').classList.contains('open'))close()});
 addEventListener('hashchange',route);
