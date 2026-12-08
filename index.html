@@ -392,9 +392,9 @@ function renderQuali(R){
   $('app').className='wrap';
   if(v===3){
     $('app').innerHTML=`<section><h2>Pole: ${esc(nm[Q.res.pole])}${ch?' (+1 punto)':''}</h2><div class="scroll"><table>${qSummary(R)}</table></div><button class="big save" style="max-width:420px" data-a="qstart">Neumáticos de salida y empezar</button></section>`;return}
-  const S=Q.s[v],rank=qRank(S),{t:tied,open:untied}=qLast(rank,v<2&&S.ids.length>=3),edit=v===Q.cur&&!Q.res,all=rank.every(x=>x.ok);
+  const S=Q.s[v],rank=qRank(S),{t:tied,open:untied}=qLast(rank,S.ids.length>=2),edit=v===Q.cur&&!Q.res,all=rank.every(x=>x.ok);
   const outId=v<2&&S.ids.length>=3&&all&&!untied.size?rank.at(-1).id:null;
-  const who=v===0?'Participan todos; el último queda eliminado.':v===1?'El último de Q2 queda eliminado.':'Q3 decide la pole y las primeras posiciones; los empates no se desempatan (queda delante quien fue mejor en Q2).';
+  const who=v===0?'Participan todos; el último queda eliminado.':v===1?'El último de Q2 queda eliminado.':'Q3 decide la pole y las primeras posiciones.';
   let h=`<section><h2>Q${v+1}</h2><p class="hint" style="margin:-4px 0 12px">${who} Tres tiradas con el dado del neumático elegido, sin habilidad. Solo se desempata (dado negro, gana el más alto) si hay empate en la última posición.</p>`;
   if(edit){
     h+=S.ids.map(id=>{const e=S.e[id]||{},av=qAvail(R,id,v),c=colOf(id),faces=e.ty?[...new Set(TY[e.ty].f)].sort((a,b)=>a-b):[];
@@ -637,7 +637,7 @@ function sample(){
   const names=['Marta','Luis','Ana','Pablo','Sergio','Irene'];
   const C={id:'ejemplo',kind:'champ',name:'Copa de ejemplo',created:Date.now()-864e5*7,n:null,engine:true,players:COL.map((c,i)=>({col:c.id,name:names[i]})),saved:0};
   const simQ=R=>{qInit(R);for(let si=0;si<3;si++){const S=R.q.s[si];S.ids.forEach(id=>{const av=qAvail(R,id,si),ty=av[Math.floor(rnd()*av.length)];S.e[id]={ty,r:[0,1,2].map(()=>TY[ty].f[Math.floor(rnd()*6)])}});
-      const {t}=qLast(qRank(S),si<2&&S.ids.length>=3);let n=6;t.forEach(id=>S.e[id].tb=n--);qClose(R)}R.order=R.q.res.grid.slice();R.ro=R.order.slice()};
+      const {t}=qLast(qRank(S),S.ids.length>=2);let n=6;t.forEach(id=>S.e[id].tb=n--);qClose(R)}R.order=R.q.res.grid.slice();R.ro=R.order.slice()};
   const sim=(R,stop)=>{const dist={};R.order.forEach((id,i)=>dist[id]=-i);
     while(!stop(R)&&R.round<400){
       const id=R.ro[R.cur],d=derive(R).D[id];
