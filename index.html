@@ -380,7 +380,7 @@ function qSummary(R){
   const Q=R.q,nm=Object.fromEntries(R.grid.map(g=>[g.id,g.name])),cell=(i,id)=>{const e=Q.s[i]?.e[id];return e&&e.ty?`${e.ty} ${(e.r||[]).reduce((a,b)=>a+(b||0),0)}`:''};
   return `<thead><tr><th>Parr.</th><th>Piloto</th><th>Q1</th><th>Q2</th><th>Q3</th></tr></thead><tbody>${Q.res.grid.map((id,i)=>`<tr style="--dc:${colOf(id).c}"><td>${i+1}</td><td><span class="dot"></span>${esc(nm[id]||id)}${Q.res.pole===id?' <span class="tag">pole</span>':''}</td><td>${cell(0,id)}</td><td>${cell(1,id)}</td><td>${cell(2,id)}</td></tr>`).join('')}</tbody>`;
 }
-function startSheet(){
+function startSheet(keep){
   const R=R0(),ng=id=>R.grid.find(g=>g.id===id)?.newEng;
   if(!sg){const base=R.q?.res?R.q.res.grid:R.grid.map(g=>g.id);sg=base.filter(id=>!ng(id)).concat(base.filter(ng));stt=Object.fromEntries(R.grid.map(g=>[g.id,g.tyre||'H']))}
   const nm=Object.fromEntries(R.grid.map(g=>[g.id,g.name]));
@@ -389,16 +389,17 @@ function startSheet(){
   h+=sg.map((id,i)=>`<div class="cfg"><span class="pos" style="font-size:20px">${i+1}</span><span><span class="dot" style="--dc:${colOf(id).c}"></span><b>${esc(nm[id])}</b></span><span class="mv" style="flex-direction:row"><button data-sg="${i}" data-d="-1" ${i?'':'disabled'} aria-label="Subir">&#9650;</button><button data-sg="${i}" data-d="1" ${i<sg.length-1?'':'disabled'} aria-label="Bajar">&#9660;</button></span>
     <div class="sub">${Object.keys(TY).map(t=>`<button class="o${stt[id]===t?' on':''}" data-stt="${t}" data-sid="${id}" aria-label="${TY[t].n}">${tyreSvg(t,26)}</button>`).join('')}</div></div>`).join('');
   h+=`<button class="big save" data-a="golive">¡Luces fuera!</button>`;
-  open(h);
+  open(h,null,keep);
 }
 
 /* ---------- sheets ---------- */
-function open(html,id){const p=$('pane');p.innerHTML=html;p.style.setProperty('--dc',id?colOf(id).c:'var(--bg)');p.style.setProperty('--dk',id?ink(id):'var(--ink)');$('sh').classList.add('open');p.scrollTop=0}
+function open(html,id,keep){const p=$('pane'),y=p.scrollTop;p.innerHTML=html;p.style.setProperty('--dc',id?colOf(id).c:'var(--bg)');p.style.setProperty('--dk',id?ink(id):'var(--ink)');$('sh').classList.add('open');p.scrollTop=keep?y:0}
 function close(){$('sh').classList.remove('open');const R=R0();if(pend&&R){R.ts=pend.ts0;R.paused=pend.p0;touch(R)}pend=null;f=null;sg=null;render()}
 const head=(t,sub)=>`<div class="ph"><div><div style="font-size:13px">${sub}</div><h3>${t}</h3></div><button class="x" data-close aria-label="Cerrar">&times;</button></div>`;
 const stepper=(k,v,lab)=>`<div class="fld"><span class="fl">${lab}</span><div class="step"><button data-st="${k}" data-v="-1" aria-label="Menos">−</button><output>${v}</output><button data-st="${k}" data-v="1" aria-label="Más">+</button></div></div>`;
 const seg=(k,lab,unit)=>`<div class="fld"><span class="fl">${lab}</span><div class="opts">${[0,1,2].map(n=>`<button class="o${f[k]===n?' on':''}" data-k="${k}" data-val="${n}">${n?n+'×':'No'} ${n?`<small>−${COST[n]} ${unit}</small>`:''}</button>`).join('')}</div></div>`;
-function turnForm(){
+function turnForm(keep){
+  if(keep&&$('ftime'))f.t=parseT($('ftime').value)??f.t;
   const R=R0(),edit=f.mode==='edit',upto=edit?f.ti:R.turns.length,{D}=derive(R,upto),d=D[f.id];
   const wx=edit?R.turns[f.ti].wx:R.weather,salida=f.r<=3;
   const faces=salida?[3,4,5,6,7,8]:[...new Set(TY[d.tyre].f)];
@@ -426,7 +427,7 @@ function turnForm(){
   if(d.ph<phTot||d.mot<COST[f.mot]||d.fre<COST[f.fre])h+=`<div class="warn">No le quedan recursos suficientes.</div>`;
   if(edit)h+=`<p class="hint">Al guardar se recalculan neumáticos, desgaste y recursos de los turnos siguientes.</p>`;
   h+=`<button class="big save" id="fsave" ${f.box&&!f.nt?'disabled':''}>${edit?'Guardar cambios':'Guardar turno'}</button>`;
-  open(h,f.id);
+  open(h,f.id,keep);
 }
 function driverSheet(id){
   const R=R0(),{D,V}=derive(R),d=D[id],s=stats(R,id);
@@ -501,10 +502,10 @@ document.addEventListener('click',e=>{
   if(b.dataset.go!=null){$('sh').classList.remove('open');f=null;pend=null;return go(b.dataset.go)}
   if(b.dataset.cn){b.parentNode.querySelectorAll('.o').forEach(x=>x.classList.toggle('on',x===b));return}
   if(f){
-    if(b.dataset.k){const v=b.dataset.val;f[b.dataset.k]=b.dataset.k==='die'?(v==='x'?null:+v):+v;f.casEd=false;return turnForm()}
-    if(b.dataset.st){const k=b.dataset.st;f[k]=Math.max(0,f[k]+ +b.dataset.v);f.casEd=k==='cas'||(k==='rer'&&f.casEd);return turnForm()}
-    if(a==='casauto'){f.casEd=false;return turnForm()}
-    if(b.dataset.nt){f.nt=b.dataset.nt;f.used=b.dataset.used==='1';return turnForm()}
+    if(b.dataset.k){const v=b.dataset.val;f[b.dataset.k]=b.dataset.k==='die'?(v==='x'?null:+v):+v;f.casEd=false;return turnForm(1)}
+    if(b.dataset.st){const k=b.dataset.st;f[k]=Math.max(0,f[k]+ +b.dataset.v);f.casEd=k==='cas'||(k==='rer'&&f.casEd);return turnForm(1)}
+    if(a==='casauto'){f.casEd=false;return turnForm(1)}
+    if(b.dataset.nt){f.nt=b.dataset.nt;f.used=b.dataset.used==='1';return turnForm(1)}
     if(b.id==='fsave'){
       snap(R);
       if(f.mode==='edit'){const tm=parseT($('ftime').value);const t=R.turns[f.ti];
@@ -546,8 +547,8 @@ document.addEventListener('click',e=>{
   if(a==='qclose'){snap(R);qClose(R);qv=null;touch(R);render();scrollTo(0,0);return toast(R.q.res?'Clasificación terminada: pole para '+R.grid.find(g=>g.id===R.q.res.pole).name:'Empieza Q'+(R.q.cur+1))}
   if(a==='qreopen'){snap(R);qReopen(R,+b.dataset.v);qv=null;touch(R);return render()}
   if(a==='qskip'||a==='qstart'){sg=null;return startSheet()}
-  if(b.dataset.sg!=null){const i=+b.dataset.sg,j=i+ +b.dataset.d;[sg[i],sg[j]]=[sg[j],sg[i]];return startSheet()}
-  if(b.dataset.stt){stt[b.dataset.sid]=b.dataset.stt;return startSheet()}
+  if(b.dataset.sg!=null){const i=+b.dataset.sg,j=i+ +b.dataset.d;[sg[i],sg[j]]=[sg[j],sg[i]];return startSheet(1)}
+  if(b.dataset.stt){stt[b.dataset.sid]=b.dataset.stt;return startSheet(1)}
   if(a==='golive'){snap(R);R.grid.forEach(g=>g.tyre=stt[g.id]||'H');R.order=sg.slice();R.ro=sg.slice();R.round=1;R.cur=0;R.turns=[];R.ts=Date.now();R.paused=null;R.status='live';if(!R.q?.res)R.pole=sg[0];sg=null;$('sh').classList.remove('open');touch(R);render();scrollTo(0,0);return toast('¡Luces fuera!')}
   if(a==='wx'){const k=Object.keys(WX);snap(R);R.weather=k[(k.indexOf(R.weather)+1)%3];touch(R);render();return toast('Clima: '+WX[R.weather])}
   if(a==='undo'){if(!hist.length)return toast('Nada que deshacer');Object.assign(R,JSON.parse(hist.pop()));touch(R);render();return toast('Deshecho')}
@@ -567,8 +568,8 @@ $('app').addEventListener('change',e=>{const R=R0(),el=e.target;if(!R||!R.q||R.s
   else return;touch(R);render()});
 $('pane').addEventListener('change',e=>{
   if(!f)return;
-  if(e.target.id==='fmeta'){f.meta=e.target.checked;turnForm()}
-  if(e.target.id==='fbox'){f.box=e.target.checked;if(!f.box)f.nt=null;turnForm()}
+  if(e.target.id==='fmeta'){f.meta=e.target.checked;turnForm(1)}
+  if(e.target.id==='fbox'){f.box=e.target.checked;if(!f.box)f.nt=null;turnForm(1)}
   if(e.target.id==='ftime'){const v=parseT(e.target.value);if(v!=null)f.t=v}
 });
 $('pane').addEventListener('input',e=>{const R=R0();if(R&&e.target.id==='rn'){const v=e.target.value.trim();const g=R.grid.find(g=>g.id===e.target.dataset.d);if(v&&g){g.name=v;touch(R);render()}}});
