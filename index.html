@@ -194,7 +194,9 @@ const qSets=wx=>wx==='seco'?['H','H','S']:['I','I','W'];
 function qInit(R){R.q={sets:qSets(R.weather),cur:0,s:[{ids:R.grid.map(g=>g.id),e:{}}],res:null}}
 function qAvail(R,id,si){const left=R.q.sets.slice();for(let i=0;i<si;i++){const k=left.indexOf(R.q.s[i].e[id]?.ty);if(k>=0)left.splice(k,1)}return left}
 function qRank(S){return S.ids.map(id=>{const e=S.e[id]||{},r=e.r||[],ok=!!e.ty&&r.length===3&&r.every(v=>v!=null);return {id,ok,tot:r.reduce((a,b)=>a+(b||0),0),tb:e.tb??null}}).sort((a,b)=>b.ok-a.ok||b.tot-a.tot||(b.tb??0)-(a.tb??0))}
-function qTied(rank){const t=new Set(),open=new Set();rank.forEach((x,i)=>rank.forEach((y,j)=>{if(i<j&&x.ok&&y.ok&&x.tot===y.tot){t.add(x.id);t.add(y.id);if(x.tb==null||y.tb==null||x.tb===y.tb){open.add(x.id);open.add(y.id)}}}));return {t,open}}
+function qLast(rank,elim){const last=rank.at(-1),g=elim&&last?.ok?rank.filter(x=>x.ok&&x.tot===last.tot):[];
+  if(g.length<2)return {t:new Set(),open:new Set()};const tb=g.map(x=>x.tb),m=Math.min(...tb),done=tb.every(v=>v!=null)&&tb.filter(v=>v===m).length===1;
+  const t=new Set(g.map(x=>x.id));return {t,open:done?new Set():t}}
 function qClose(R){
   const Q=R.q,si=Q.cur,S=Q.s[si],rank=qRank(S).map(x=>x.id);
   if(si<2){const out=rank.length>=3?rank.at(-1):null;S.out=out;Q.s.push({ids:rank.filter(id=>id!==out),e:{}});Q.cur++}
@@ -207,6 +209,31 @@ function pushTurn(R,id,x,t){
   R.cur++;
   if(R.cur>=R.ro.length){R.round++;R.cur=0;R.ro=R.order.slice();return true}
   return false;
+}
+function exportRace(R){
+  const nm=id=>R.grid.find(g=>g.id===id)?.name??id,ch=R.champId&&store.champs[R.champId],P=racePts(R),pole=poleOf(R);
+  const T=R.turns.map((t,i)=>{const b=derive(R,i).D[t.id],a=derive(R,i+1).D[t.id],adj=getAdj(R,i+1,t.id);
+    return {n:i+1,ronda:t.r,piloto:nm(t.id),color:t.id,posicion_inicio:t.pos,tiempo_ms:t.t,tiempo:fmt(t.t),clima:t.wx,vuelta:b?Math.min(R.laps,b.laps+1):null,
+      neumatico:b?.tyre,vida_neumatico:b?.wear,dado:t.die,repeticiones_ph:t.rer,otros_ph:t.ph,ph_gastados:t.rer+t.ph,
+      forzar_motor:t.mot,motor_gastado:COST[t.mot],forzar_frenos:t.fre,frenos_gastados:COST[t.fre],casillas:t.cas,cruza_meta:!!t.meta,
+      box:!!t.box,neumatico_nuevo:t.box?t.nt:null,neumatico_usado:t.box?!!t.used:null,
+      antes:b?{motor:b.mot,frenos:b.fre,ph:b.ph}:null,despues:a?{motor:a.mot,frenos:a.fre,ph:a.ph,neumatico:a.tyre,vida_neumatico:a.wear,vueltas:a.laps}:null,ajuste_manual:!!adj}});
+  const {D}=derive(R),q=R.q;
+  return {formato:'pole-position-control/1',exportado:new Date().toISOString(),
+    carrera:{id:R.id,nombre:R.name,creada:new Date(R.created).toISOString(),vueltas:R.laps,clima_inicial:R.turns[0]?.wx||R.weather,clima_actual:R.weather,estado:R.status,vuelta_final:R.endLap,
+      campeonato:ch?{id:ch.id,nombre:ch.name,carrera_n:R.idx,ultima:isFinal(R)}:null},
+    pole:pole?{color:pole,piloto:nm(pole)}:null,
+    pilotos:R.grid.map((g,i)=>{const d=D[g.id],st=stats(R,g.id),p=P[g.id];
+      return {color:g.id,piloto:g.name,parrilla:R.turns.find(t=>t.id===g.id&&t.r===1)?.pos??((q?.res?.grid.indexOf(g.id)??-1)+1||null),neumatico_salida:g.tyre,motor_inicial:g.mot0??12,motor_nuevo:!!g.newEng,pole:pole===g.id,
+        posicion_actual:R.order.indexOf(g.id)+1,resultado:p?p.pl:null,puntos:p?p.pts+(pole===g.id?1:0):(pole===g.id?1:0),
+        turnos:st.n,tiempo_total_ms:st.tot,tiempo_medio_ms:Math.round(st.avg),media_dado:+st.die.toFixed(2),casillas:st.cas,ph_gastados:st.ph,motor_gastado:st.mot,frenos_gastados:st.fre,paradas:d.pits,
+        final:{motor:d.mot,frenos:d.fre,ph:d.ph,neumatico:d.tyre,vida_neumatico:d.wear,vueltas:d.laps}}}),
+    clasificacion:q?{juegos:q.sets,sesiones:q.s.map((S,i)=>({sesion:'Q'+(i+1),eliminado:S.out?nm(S.out):null,
+      orden:qRank(S).map((x,k)=>{const e=S.e[x.id]||{};return {pos:k+1,color:x.id,piloto:nm(x.id),neumatico:e.ty||null,tiradas:e.r||[],total:x.ok?x.tot:null,desempate:e.tb??null}})})),
+      parrilla:q.res?q.res.grid.map((id,i)=>({pos:i+1,color:id,piloto:nm(id)})):null}:null,
+    resultado:R.result?R.result.map((x,i)=>({color:x.id,piloto:nm(x.id),nf:!!x.nf,posicion:P[x.id]?.pl??null,puntos:P[x.id]?.pts??0})):null,
+    ajustes_manuales:(R.adj||[]).map(a=>({tras_turno:a.at,color:a.id,piloto:nm(a.id),motor:a.mot,frenos:a.fre,ph:a.ph})),
+    turnos:T};
 }
 function setAdj(R,at,id,v){R.adj=(R.adj||[]).filter(a=>!(a.at===at&&a.id===id));if(v)R.adj.push({at,id,mot:v.mot,fre:v.fre,ph:v.ph})}
 const getAdj=(R,at,id)=>(R.adj||[]).find(a=>a.at===at&&a.id===id);
@@ -316,7 +343,7 @@ function renderRace(R){
   const {D,V}=derive(R),cid=curId(R),fin=R.status==='fin',ch=R.champId&&store.champs[R.champId],P=racePts(R);
   $('hdr').innerHTML=`<div class="hd"><h1>${esc(R.name)}<small>${ch?esc(ch.name)+' · carrera '+R.idx+(isFinal(R)?' (última)':'')+' · ':''}${fdate(R.created)}${fin?' · terminada':''}</small></h1>
     <div class="lap"><div>Vuelta<strong>${lapOf(R,D)}/${R.laps}</strong></div><div>Ronda<strong>${R.round}${!fin&&R.round<=3?' · salida':''}</strong></div></div></div>
-    <div class="bar"><button class="chip" data-go="${ch?'c-'+ch.id:''}">&larr; ${ch?'Campeonato':'Carreras'}</button>${fin?`<button class="chip" data-a="reopen">Reabrir</button>`:`<button class="chip ${R.weather!=='seco'?'on':''}" data-a="wx">Clima: ${WX[R.weather]}</button><button class="chip" data-a="undo">Deshacer</button><button class="chip pri" data-a="fin">Terminar carrera</button>`}<button class="chip" data-a="info">Datos</button><button class="chip" data-a="copy">Copiar datos</button></div>`;
+    <div class="bar"><button class="chip" data-go="${ch?'c-'+ch.id:''}">&larr; ${ch?'Campeonato':'Carreras'}</button>${fin?`<button class="chip" data-a="reopen">Reabrir</button>`:`<button class="chip ${R.weather!=='seco'?'on':''}" data-a="wx">Clima: ${WX[R.weather]}</button><button class="chip" data-a="undo">Deshacer</button><button class="chip pri" data-a="fin">Terminar carrera</button>`}<button class="chip" data-a="info">Datos</button><button class="chip" data-a="exp">Exportar JSON</button></div>`;
   const tower=R.order.filter(id=>D[id]).map((id,i,arr)=>{
     const d=D[id],c=colOf(id),st=stats(R,id),r=(k,l)=>`${l} <b class="${d[k]<=2?'low':''}">${d[k]}</b>`,p=P[id];
     const right=fin?`<span class="pts">${p?(p.pl==='NF'?'NF':(p.pts!=null?(p.pts+(poleOf(R)===id?1:0))+' pt':'')):''}</span>`:`<span class="mv"><button data-up="${i}" ${i?'':'disabled'} aria-label="Subir">&#9650;</button><button data-dn="${i}" ${i<arr.length-1?'':'disabled'} aria-label="Bajar">&#9660;</button></span>`;
@@ -361,14 +388,14 @@ function renderQuali(R){
   const v=Math.min(qv??Q.cur,Q.res?3:Q.cur);
   $('hdr').innerHTML=`<div class="hd"><h1>${esc(R.name)}<small>${ch?esc(ch.name)+' · carrera '+R.idx+' · ':''}Clasificación · ${R.weather==='seco'?'seco: 2 duros + 1 blando':'lluvia: 2 intermedios + 1 lluvia extrema'}</small></h1>
     <div class="lap"><div>Sesión<strong>${Q.res?'Fin':'Q'+(Q.cur+1)}</strong></div></div></div>
-    <div class="bar"><button class="chip" data-go="${ch?'c-'+ch.id:''}">&larr; ${ch?'Campeonato':'Carreras'}</button>${Q.s.map((_,i)=>`<button class="chip ${v===i?'on':''}" data-a="qtab" data-v="${i}">Q${i+1}</button>`).join('')}${Q.res?`<button class="chip ${v===3?'on':''}" data-a="qtab" data-v="3">Parrilla</button>`:''}<button class="chip" data-a="info">Datos</button>${Q.res?'':'<button class="chip" data-a="qskip">Saltar clasificación</button>'}</div>`;
+    <div class="bar"><button class="chip" data-go="${ch?'c-'+ch.id:''}">&larr; ${ch?'Campeonato':'Carreras'}</button>${Q.s.map((_,i)=>`<button class="chip ${v===i?'on':''}" data-a="qtab" data-v="${i}">Q${i+1}</button>`).join('')}${Q.res?`<button class="chip ${v===3?'on':''}" data-a="qtab" data-v="3">Parrilla</button>`:''}<button class="chip" data-a="info">Datos</button><button class="chip" data-a="exp">Exportar JSON</button>${Q.res?'':'<button class="chip" data-a="qskip">Saltar clasificación</button>'}</div>`;
   $('app').className='wrap';
   if(v===3){
     $('app').innerHTML=`<section><h2>Pole: ${esc(nm[Q.res.pole])}${ch?' (+1 punto)':''}</h2><div class="scroll"><table>${qSummary(R)}</table></div><button class="big save" style="max-width:420px" data-a="qstart">Neumáticos de salida y empezar</button></section>`;return}
-  const S=Q.s[v],rank=qRank(S),{t:tied,open:untied}=qTied(rank),edit=v===Q.cur&&!Q.res,all=rank.every(x=>x.ok);
+  const S=Q.s[v],rank=qRank(S),{t:tied,open:untied}=qLast(rank,v<2&&S.ids.length>=3),edit=v===Q.cur&&!Q.res,all=rank.every(x=>x.ok);
   const outId=v<2&&S.ids.length>=3&&all&&!untied.size?rank.at(-1).id:null;
-  const who=v===0?'Participan todos; el último queda eliminado.':v===1?'El último de Q2 queda eliminado.':'Q3 decide la pole y las primeras posiciones.';
-  let h=`<section><h2>Q${v+1}</h2><p class="hint" style="margin:-4px 0 12px">${who} Tres tiradas con el dado del neumático elegido, sin habilidad. Empate: dado negro, gana el más alto.</p>`;
+  const who=v===0?'Participan todos; el último queda eliminado.':v===1?'El último de Q2 queda eliminado.':'Q3 decide la pole y las primeras posiciones; los empates no se desempatan (queda delante quien fue mejor en Q2).';
+  let h=`<section><h2>Q${v+1}</h2><p class="hint" style="margin:-4px 0 12px">${who} Tres tiradas con el dado del neumático elegido, sin habilidad. Solo se desempata (dado negro, gana el más alto) si hay empate en la última posición.</p>`;
   if(edit){
     h+=S.ids.map(id=>{const e=S.e[id]||{},av=qAvail(R,id,v),c=colOf(id),faces=e.ty?[...new Set(TY[e.ty].f)].sort((a,b)=>a-b):[];
       const tot=(e.r||[]).reduce((a,b)=>a+(b||0),0);
@@ -378,7 +405,7 @@ function renderQuali(R){
       ${tied.has(id)?`<label style="font-size:14px;display:flex;align-items:center;gap:6px">Desempate<select data-qtb="${id}"><option value="">–</option>${[1,2,3,4,5,6].map(n=>`<option ${e.tb===n?'selected':''}>${n}</option>`).join('')}</select></label>`:''}</div></div>`}).join('');
   }
   h+=`<h2 style="margin-top:18px">${edit?'Orden provisional':'Resultado'}</h2><div class="scroll"><table><thead><tr><th>Pos</th><th>Piloto</th><th>Neum.</th><th>Tiradas</th><th>Total</th><th>Desemp.</th></tr></thead><tbody>${rank.map((x,i)=>{const e=S.e[x.id]||{};return `<tr style="--dc:${colOf(x.id).c}"><td>${i+1}</td><td><span class="dot"></span>${esc(nm[x.id])}${(S.out||outId)===x.id?' <span class="tag r">eliminado</span>':''}</td><td>${e.ty||'–'}</td><td>${(e.r||[]).map(n=>n??'–').join(' · ')||'–'}</td><td><b>${x.ok?x.tot:'–'}</b></td><td>${e.tb??''}</td></tr>`}).join('')}</tbody></table></div>`;
-  if(edit){const why=!all?'Faltan neumáticos o tiradas.':untied.size?'Hay empates: tirad el dado negro y anotad el desempate.':'';
+  if(edit){const why=!all?'Faltan neumáticos o tiradas.':untied.size?'Empate en la última posición: tirad el dado negro y anotad el desempate.':'';
     h+=`${why?`<p class="hint">${why}</p>`:''}<button class="big save" style="max-width:420px" data-a="qclose" ${why?'disabled':''}>${v<2?'Cerrar Q'+(v+1)+' y pasar a Q'+(v+2):'Cerrar Q3 y ver la parrilla'}</button>`}
   else h+=`<button class="big sec" style="margin-top:14px" data-a="qreopen" data-v="${v}">Corregir Q${v+1} (se borran las sesiones posteriores)</button>`;
   $('app').innerHTML=h+'</section>';
@@ -579,7 +606,9 @@ document.addEventListener('click',e=>{
   if(a==='reopen'){snap(R);R.status='live';R.result=null;R.endLap=null;R.ts=Date.now();R.paused=0;touch(R);render();return toast('Carrera reabierta (reloj en pausa)')}
   if(a==='info')return infoSheet();
   if(a==='infogo'){R.name=$('iname').value.trim()||R.name;R.laps=Math.max(1,Math.min(30,+$('ilaps').value||R.laps));{const pv=$('ipole').value||'';R.pole=pv===(R.q?.res?.pole||'')?null:pv;}if($('ifinal')){R.final=$('ifinal').checked;const ch=store.champs[R.champId];if(ch)ch.n=null,touch(ch)}$('sh').classList.remove('open');touch(R);return render()}
-  if(a==='copy'){navigator.clipboard?.writeText(JSON.stringify(R)).then(()=>toast('Datos copiados'),()=>toast('No se pudo copiar'));return}
+  if(a==='exp'){const txt=JSON.stringify(exportRace(R),null,2),fn=(R.name||'carrera').normalize('NFD').replace(/[^\w-]+/g,'_')+'.json';
+    try{const u=URL.createObjectURL(new Blob([txt],{type:'application/json'})),l=document.createElement('a');l.href=u;l.download=fn;document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}catch(err){}
+    navigator.clipboard?.writeText(txt).then(()=>toast('JSON descargado y copiado al portapapeles'),()=>toast('JSON descargado'));return}
 });
 $('sh').addEventListener('click',e=>{if(e.target===$('sh'))close()});
 $('app').addEventListener('change',e=>{const R=R0(),el=e.target;if(!R||!R.q||R.status!=='quali')return;const S=R.q.s[R.q.cur];
@@ -606,7 +635,7 @@ function sample(){
   const names=['Marta','Luis','Ana','Pablo','Sergio','Irene'];
   const C={id:'ejemplo',kind:'champ',name:'Copa de ejemplo',created:Date.now()-864e5*7,n:null,engine:true,players:COL.map((c,i)=>({col:c.id,name:names[i]})),saved:0};
   const simQ=R=>{qInit(R);for(let si=0;si<3;si++){const S=R.q.s[si];S.ids.forEach(id=>{const av=qAvail(R,id,si),ty=av[Math.floor(rnd()*av.length)];S.e[id]={ty,r:[0,1,2].map(()=>TY[ty].f[Math.floor(rnd()*6)])}});
-      const {t}=qTied(qRank(S));let n=6;t.forEach(id=>S.e[id].tb=n--);qClose(R)}R.order=R.q.res.grid.slice();R.ro=R.order.slice()};
+      const {t}=qLast(qRank(S),si<2&&S.ids.length>=3);let n=6;t.forEach(id=>S.e[id].tb=n--);qClose(R)}R.order=R.q.res.grid.slice();R.ro=R.order.slice()};
   const sim=(R,stop)=>{const dist={};R.order.forEach((id,i)=>dist[id]=-i);
     while(!stop(R)&&R.round<400){
       const id=R.ro[R.cur],d=derive(R).D[id];
